@@ -1,0 +1,19 @@
+name,owner,business,os,middleware,database,servers,vcpu,ram_gb,disk_gb,cpu_peak,criticality,compliance,dependencies,usage,saas_option,customized,blackout
+Identity & SSO,Platform,Shared,Windows 2019,None,None,4,4,8,100,20,High,PII,,active,no,no,
+Resident Portal,Digital,Manufactured housing,RHEL 8,Tomcat,PostgreSQL,4,4,8,120,28,High,PII,Identity & SSO;Property Management,active,no,no,
+RV Reservation Engine,Digital,RV,RHEL 7,WebSphere,Oracle,6,8,24,250,25,High,PCI,Identity & SSO;Payments Integration,active,no,yes,rv-peak
+Payments Integration,Finance IT,Shared,RHEL 8,Liberty,SQL Server,4,4,8,80,30,High,PCI,Identity & SSO,active,no,no,month-end
+Property Management,Operations IT,Manufactured housing,Windows 2016,IIS,SQL Server,5,8,16,300,22,High,PII,Identity & SSO,active,no,yes,rent-posting
+Home Sales & Inventory,Sales IT,Manufactured housing,Windows 2016,IIS,SQL Server,2,4,8,150,20,Medium,PII,Property Management,active,no,no,
+Work Order & Maintenance,Operations IT,Shared,RHEL 8,Tomcat,PostgreSQL,3,4,8,100,25,Medium,None,Property Management,active,no,no,
+Lease Document Service,Legal IT,Manufactured housing,Windows 2012,IIS,SQL Server,2,4,8,500,15,Medium,PII,Property Management,active,no,no,
+Utility Billing,Finance IT,Manufactured housing,RHEL 7,JBoss,Oracle,4,8,32,200,50,High,PII,Property Management;Payments Integration,active,no,no,month-end
+RV Gate & Check-in,Operations IT,RV,Windows 2016,IIS,SQL Server,3,2,8,60,30,Medium,None,RV Reservation Engine,active,no,no,rv-peak
+HR Timekeeping,HR IT,Shared,Windows 2012,IIS,SQL Server,3,4,16,100,20,Medium,PII,,active,yes,no,
+Data Warehouse,Data,Shared,RHEL 8,None,PostgreSQL,4,16,64,2000,55,Medium,PII,,active,no,no,
+Reporting Portal (SSRS),Data,Shared,Windows 2016,IIS,SQL Server,2,4,8,100,18,Low,None,Data Warehouse,active,no,no,
+Vendor File Transfer (SFTP),Platform,Shared,RHEL 8,None,None,2,2,4,500,10,Medium,PII,,active,no,no,
+Intranet,Corporate IT,Shared,RHEL 8,Tomcat,PostgreSQL,1,2,8,50,12,Low,None,,active,no,no,
+Marina Booking Archive,Operations IT,Divested,Windows 2016,IIS,SQL Server,2,4,16,200,5,Low,PII,,retiring,no,no,
+GL Batch on AIX,Finance IT,Shared,AIX 7.2,None,Oracle,2,8,64,400,60,High,None,,active,no,yes,month-end
+Legacy Fax Server,Corporate IT,Shared,Windows 2008,None,None,1,2,4,40,3,Low,None,,retiring,no,no,

@@ -1,0 +1,2 @@
+name,owner,business,os,middleware,database,servers,vcpu,ram_gb,disk_gb,cpu_peak,criticality,compliance,dependencies,usage,saas_option,customized,blackout
+My Application,App Team,Shared,Windows 2019,IIS,SQL Server,2,4,16,200,30,Medium,None,,active,no,no,
