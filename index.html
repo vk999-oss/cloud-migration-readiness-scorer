@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="description" content="Score an application inventory for AWS migration: disposition, right-sized target, cost, dependency-aware waves, blackout checks and Day 2 operations checklists.">
+<style>:root{color-scheme:light dark}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Migration Readiness Scorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: operator console. Header + approach strip, summary row, disposition mix, wave timeline, wave board, sortable app table with current-to-target detail, assumptions, inventory editor. */
+:root{
+  --bg:#f3f6f6; --surface:#ffffff; --sunk:#e8eeee; --line:#d3dddc;
+  --fg:#15211f; --muted:#5a6b68; --accent:#1d6b62; --accent-ink:#ffffff; --accent-soft:#d9ebe8;
+  --rehost:#2f6fa8; --replatform:#1d8a6b; --refactor:#7b4fb0; --repurchase:#b5741b; --retire:#8a8f8e; --retain:#4f5d73;
+  --ok:#2e7d4f; --warn:#9a6a0c; --crit:#b23a2e;
+  --ok-bg:#e1f1e7; --warn-bg:#f7edd6; --crit-bg:#f6dfdc; --peak:rgba(178,58,46,.10);
+  --f-display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body:"Public Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0f1716; --surface:#16211f; --sunk:#1c2927; --line:#2a3a37;
+  --fg:#e4eeec; --muted:#93a6a2; --accent:#4fb8a8; --accent-ink:#0b1514; --accent-soft:#1d3532;
+  --rehost:#6aa6dc; --replatform:#4cc49e; --refactor:#b18be0; --repurchase:#e0a650; --retire:#9aa09f; --retain:#93a3bf;
+  --ok:#5fc285; --warn:#e2b04a; --crit:#ec7b6e; --ok-bg:#16301f; --warn-bg:#33290f; --crit-bg:#3a1c18; --peak:rgba(236,123,110,.12);
+  color-scheme:dark; }}
+:root[data-theme="dark"]{
+  --bg:#0f1716; --surface:#16211f; --sunk:#1c2927; --line:#2a3a37;
+  --fg:#e4eeec; --muted:#93a6a2; --accent:#4fb8a8; --accent-ink:#0b1514; --accent-soft:#1d3532;
+  --rehost:#6aa6dc; --replatform:#4cc49e; --refactor:#b18be0; --repurchase:#e0a650; --retire:#9aa09f; --retain:#93a3bf;
+  --ok:#5fc285; --warn:#e2b04a; --crit:#ec7b6e; --ok-bg:#16301f; --warn-bg:#33290f; --crit-bg:#3a1c18; --peak:rgba(236,123,110,.12);
+  color-scheme:dark; }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:28px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4.4vw,42px);font-weight:700;line-height:1.05}
+h2{font-size:21px;font-weight:700}
+h3{font-size:15px;font-weight:700}
+p{margin:0}
+.eyebrow{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+header{display:grid;gap:10px}
+header .lede{max-width:70ch;color:var(--muted)}
+.badge-ex{display:inline-block;font-size:12px;font-family:var(--f-mono);background:var(--warn-bg);color:var(--warn);padding:3px 9px;border-radius:4px;max-width:100%}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
+.steps div{padding:12px 14px;border-right:1px solid var(--line);min-width:0}
+.steps div:last-child{border-right:0}
+.steps b{display:block;font-family:var(--f-mono);font-size:11px;color:var(--muted);font-weight:500;letter-spacing:.06em}
+.steps span{font-weight:600}
+.steps div.on{background:var(--accent-soft)}
+.steps small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35;margin-top:2px}
+@media (max-width:760px){.steps{grid-template-columns:1fr 1fr}.steps div{border-bottom:1px solid var(--line)}}
+.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:4px;min-width:0}
+.tile .v{font-family:var(--f-display);font-size:30px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.tile .k{font-size:12.5px;color:var(--muted)}
+.tile.alert .v{color:var(--crit)}
+@media (max-width:760px){.summary{grid-template-columns:1fr 1fr}}
+.dist{display:grid;gap:10px}
+.bar{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--sunk)}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.gantt{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto}
+.gantt svg{display:block;min-width:720px;width:100%;height:auto}
+.gnotes{display:grid;gap:4px;margin-top:10px;font-size:13px}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.wave{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;gap:10px;align-content:start;min-width:0}
+.wave header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wave .meta{font-size:12px;color:var(--muted)}
+.chiprow{display:flex;flex-direction:column;gap:6px}
+.appchip{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;background:var(--sunk);font-size:13.5px;cursor:pointer;border:1px solid transparent;text-align:left;color:var(--fg);font-family:inherit;width:100%}
+.appchip:hover{border-color:var(--line)}
+.appchip:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,tr.row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.appchip .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r6{font-family:var(--f-mono);font-size:11px;padding:2px 7px;border-radius:3px;color:var(--surface);white-space:nowrap}
+.risk,.flag{font-family:var(--f-mono);font-size:11px;padding:2px 7px;border-radius:3px;white-space:nowrap}
+.risk.Low{background:var(--ok-bg);color:var(--ok)} .risk.Medium{background:var(--warn-bg);color:var(--warn)} .risk.High{background:var(--crit-bg);color:var(--crit)}
+.flag{background:var(--crit-bg);color:var(--crit)} .flag.soon{background:var(--warn-bg);color:var(--warn)}
+.tablebox{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:820px;font-size:14px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-family:var(--f-mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;background:var(--sunk);cursor:pointer;user-select:none;white-space:nowrap}
+th[aria-sort="ascending"]::after{content:" ↑"} th[aria-sort="descending"]::after{content:" ↓"}
+td.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.row{cursor:pointer} tr.row:hover td{background:var(--sunk)}
+tr.row.open td{background:var(--accent-soft)}
+.scorebar{display:inline-flex;align-items:center;gap:8px}
+.scorebar i{display:block;width:56px;height:6px;border-radius:3px;background:var(--sunk);position:relative;overflow:hidden}
+.scorebar i b{position:absolute;inset:0 auto 0 0;background:var(--accent)}
+tr.detail td{background:var(--bg);padding:0}
+.detail-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:22px;padding:18px 18px 22px}
+@media (max-width:760px){.detail-grid{grid-template-columns:1fr}}
+.detail-grid > div{min-width:0;display:grid;gap:12px;align-content:start}
+.why{font-size:14px;max-width:64ch}
+.factors{display:flex;flex-wrap:wrap;gap:6px}
+.factors span{font-family:var(--f-mono);font-size:11.5px;background:var(--surface);border:1px solid var(--line);padding:2px 8px;border-radius:3px}
+.xfer{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:stretch}
+.xfer > div{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0;font-size:13px;display:grid;gap:2px}
+.xfer .arrow{align-self:center;color:var(--muted);font-family:var(--f-mono)}
+.xfer b{font-family:var(--f-mono);font-size:13px}
+.xfer small{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:520px){.xfer{grid-template-columns:1fr}.xfer .arrow{display:none}}
+.note{font-size:13px;padding:8px 10px;border-radius:5px;background:var(--warn-bg);color:var(--fg);border-left:3px solid var(--warn)}
+.note.crit{background:var(--crit-bg);border-left-color:var(--crit)}
+.checklist{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13.5px}
+.checklist li{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:start}
+.checklist input{margin:3px 0 0;accent-color:var(--accent)}
+.checklist label{color:var(--fg);font-size:13.5px;display:block}
+.checklist em{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--muted);margin-left:6px}
+.side{display:grid;grid-template-columns:1fr 1.3fr;gap:12px}
+@media (max-width:860px){.side{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;display:grid;gap:12px;align-content:start;min-width:0}
+.excluded{display:grid;gap:8px;font-size:13.5px}
+.excluded div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+label.f{font-size:12.5px;color:var(--muted);display:grid;gap:4px;align-content:end}
+input[type=number],input[type=date],select{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg);width:100%}
+.assume{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:560px){.assume{grid-template-columns:1fr 1fr}}
+textarea{width:100%;min-height:240px;font-family:var(--f-mono);font-size:12px;line-height:1.55;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);resize:vertical;white-space:pre;overflow:auto}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.b{font:inherit;font-size:14px;font-weight:600;padding:8px 14px;border-radius:5px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}
+button.b.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.file{font-size:13px;max-width:100%}
+.msg{font-size:13px}
+.msg.err{color:var(--crit)} .msg.ok{color:var(--ok)}
+details summary{cursor:pointer;font-weight:600}
+.method{font-size:13.5px;color:var(--muted);display:grid;gap:8px;max-width:84ch;margin-top:10px}
+.method b{color:var(--fg)}
+.method code{font-family:var(--f-mono);font-size:12px;background:var(--sunk);padding:1px 5px;border-radius:3px;color:var(--fg)}
+.eos{border-collapse:collapse;min-width:0;width:auto;font-size:13px}
+.eos td{padding:3px 14px 3px 0;border:0}
+footer{font-size:12.5px;color:var(--muted);display:grid;gap:4px}
+@media (prefers-reduced-motion:no-preference){.appchip,tr.row td{transition:background .15s,border-color .15s}}
+</style>
+</head><body>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Cloud migration · assess, plan, operate</div>
+    <h1>Migration Readiness Scorer</h1>
+    <p class="lede">Load an application inventory with real server specs. Each app gets a disposition (rehost, replatform, refactor, repurchase, retire or retain), a right-sized AWS target with a monthly cost, an end-of-support check, a migration wave that respects dependencies and business blackout dates, and a Day 2 operations checklist.</p>
+    <span class="badge-ex">Example inventory: a fictional manufactured-housing and RV-resort operator. Not any real company's systems.</span>
+  </header>
+
+  <nav class="steps" aria-label="Migration approach">
+    <div class="on"><b>STEP 1</b><span>Discover</span><small>Inventory apps, owners, specs, dependencies</small></div>
+    <div class="on"><b>STEP 2</b><span>Assess</span><small>Disposition, complexity, risk, target size</small></div>
+    <div class="on"><b>STEP 3</b><span>Plan waves</span><small>Pilot first, dependencies first, no peak-season cutovers</small></div>
+    <div><b>STEP 4</b><span>Migrate</span><small>Replicate, test, cut over, hypercare</small></div>
+    <div class="on"><b>STEP 5</b><span>Operate</span><small>Monitoring, backup, patching, cost</small></div>
+  </nav>
+
+  <section class="summary" id="summary" aria-label="Summary"></section>
+
+  <section class="dist" aria-label="Disposition mix">
+    <div class="section-head"><h2>Disposition mix</h2><span class="muted mono" id="distnote"></span></div>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section style="display:grid;gap:12px" aria-label="Program timeline">
+    <div class="section-head">
+      <h2>Program timeline</h2>
+      <div class="btns">
+        <label class="f" for="start" style="display:flex;align-items:center;gap:8px">Program start <input type="date" id="start" value="2027-01-04" style="width:auto"></label>
+      </div>
+    </div>
+    <div class="gantt"><svg id="gantt" role="img" aria-label="Wave timeline"></svg><div class="gnotes" id="gnotes"></div></div>
+  </section>
+
+  <section style="display:grid;gap:12px" aria-label="Wave plan">
+    <div class="section-head">
+      <h2>Wave plan</h2>
+      <span class="muted" style="font-size:13px">Select an app to see its current-to-target detail</span>
+    </div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <section style="display:grid;gap:12px" aria-label="Applications">
+    <div class="section-head">
+      <h2>Applications</h2>
+      <div class="btns">
+        <label class="f" for="filter" style="display:flex;align-items:center;gap:8px">Show
+          <select id="filter" style="width:auto">
+            <option value="all">All apps</option>
+            <option value="High">High risk only</option>
+            <option value="compliance">PCI or PII scope</option>
+            <option value="eos">Unsupported or expiring OS</option>
+          </select>
+        </label>
+        <button class="b" id="copy">Copy wave plan</button>
+      </div>
+    </div>
+    <div class="tablebox"><table id="tbl"><thead><tr>
+      <th data-k="name">Application</th><th data-k="r">Disposition</th>
+      <th data-k="score">Complexity</th><th data-k="riskN">Risk</th><th data-k="waveN">Wave</th><th data-k="target">AWS target</th><th data-k="cost">Est. monthly</th>
+    </tr></thead><tbody></tbody></table></div>
+    <span class="msg" id="copymsg" role="status"></span>
+  </section>
+
+  <section class="side">
+    <div class="panel">
+      <h2>Not migrating</h2>
+      <p class="muted" style="font-size:13.5px">Retired apps are decommissioned. Retained apps stay on-premises with hybrid connectivity until a later review.</p>
+      <div class="excluded" id="excluded"></div>
+    </div>
+    <div class="panel">
+      <h2>Cost assumptions</h2>
+      <div class="assume">
+        <label class="f" for="a-vcpu">EC2 m7i, $ per vCPU-hour<input type="number" id="a-vcpu" value="0.0504" min="0" step="0.0001"></label>
+        <label class="f" for="a-win">Windows license, $ per vCPU-hour<input type="number" id="a-win" value="0.046" min="0" step="0.001"></label>
+        <label class="f" for="a-gp3">gp3 storage, $ per GB-month<input type="number" id="a-gp3" value="0.08" min="0" step="0.01"></label>
+        <label class="f" for="a-cpu">Target peak CPU after right-sizing, %<input type="number" id="a-cpu" value="60" min="20" max="90" step="5"></label>
+        <label class="f" for="a-ref">Refactor run-cost factor<input type="number" id="a-ref" value="0.6" min="0" max="2" step="0.05"></label>
+        <label class="f" for="a-disc">Savings Plan discount, %<input type="number" id="a-disc" value="0" min="0" max="70" step="1"></label>
+      </div>
+      <p class="muted" style="font-size:12.5px">Defaults: m7i on-demand Linux in us-east-2 (Ohio), $0.1008 per hour for m7i.large (2 vCPU, 8 GiB), 730 hours a month. Compute and EBS only. Excludes RDS, data transfer, backup storage and SaaS fees. Confirm every figure in the AWS Pricing Calculator before you use it in a business case.</p>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Inventory">
+    <div class="section-head">
+      <div style="display:grid;gap:4px"><h2>Inventory</h2><p class="muted" style="font-size:13.5px">Edit the CSV or upload your own export, then re-score. One row per application. Separate dependencies with semicolons.</p></div>
+      <div class="btns">
+        <button class="b primary" id="rescore">Re-score</button>
+        <button class="b" id="reset">Load example</button>
+        <input type="file" id="upload" accept=".csv,text/csv" class="file" aria-label="Upload inventory CSV">
+      </div>
+    </div>
+    <textarea id="csv" spellcheck="false" aria-label="Inventory CSV"></textarea>
+    <span class="msg" id="csvmsg" role="status"></span>
+    <details>
+      <summary>How the scoring works</summary>
+      <div class="method">
+        <p><b>Disposition rules, checked in this order.</b> Usage is <code>retiring</code> → Retire. A SaaS product can replace it → Repurchase. Runs on AIX, Solaris or a mainframe → Retain. A heavily customized WebSphere, JBoss or WebLogic monolith with high criticality → Refactor. Unsupported or expiring OS, heavy middleware, or Tomcat/Liberty that fits a container → Replatform. Everything else → Rehost. These are six of AWS's 7 Rs. Relocate (VMware Cloud on AWS) is left out.</p>
+        <p><b>Complexity, 1 to 10.</b> Server count (up to +3), unsupported OS (+2), OS support ending within 12 months (+1), heavy middleware (+2), Oracle (+1), every two dependencies (+1), PCI scope (+2), PII (+1), high criticality (+1). Risk is High at 7 or more, or for any high-criticality PCI app. Medium is 4 to 6.</p>
+        <p><b>Right-sizing.</b> Needed vCPU = current vCPU × peak CPU ÷ target peak, rounded up to the next m7i size. Memory is never cut. Each server is priced at that size, plus the Windows license where it applies, plus gp3 storage.</p>
+        <p><b>Waves.</b> Low risk starts in wave 1 (pilot), medium in wave 2 and high in wave 3. An app never moves before something it depends on. Each wave has 3 weeks of readiness, migration weeks scaled to its total complexity, and 2 weeks of hypercare. The next wave starts when the previous one enters hypercare. Cutovers that land inside an app's blackout window are flagged.</p>
+        <p><b>Operating-system support dates used</b></p>
+        <table class="eos"><tbody id="eostbl"></tbody></table>
+      </div>
+    </details>
+  </section>
+
+  <footer>
+    <p>Built as a working demo of an assess-and-plan method for application migration to AWS. All application data on this page is example data.</p>
+  </footer>
+</div>
+
+<script>
+const SAMPLE = `name,owner,business,os,middleware,database,servers,vcpu,ram_gb,disk_gb,cpu_peak,criticality,compliance,dependencies,usage,saas_option,customized,blackout
+Identity & SSO,Platform,Shared,Windows 2019,None,None,4,4,8,100,20,High,PII,,active,no,no,
+Resident Portal,Digital,Manufactured housing,RHEL 8,Tomcat,PostgreSQL,4,4,8,120,28,High,PII,Identity & SSO;Property Management,active,no,no,
+RV Reservation Engine,Digital,RV,RHEL 7,WebSphere,Oracle,6,8,24,250,25,High,PCI,Identity & SSO;Payments Integration,active,no,yes,rv-peak
+Payments Integration,Finance IT,Shared,RHEL 8,Liberty,SQL Server,4,4,8,80,30,High,PCI,Identity & SSO,active,no,no,month-end
+Property Management,Operations IT,Manufactured housing,Windows 2016,IIS,SQL Server,5,8,16,300,22,High,PII,Identity & SSO,active,no,yes,rent-posting
+Home Sales & Inventory,Sales IT,Manufactured housing,Windows 2016,IIS,SQL Server,2,4,8,150,20,Medium,PII,Property Management,active,no,no,
+Work Order & Maintenance,Operations IT,Shared,RHEL 8,Tomcat,PostgreSQL,3,4,8,100,25,Medium,None,Property Management,active,no,no,
+Lease Document Service,Legal IT,Manufactured housing,Windows 2012,IIS,SQL Server,2,4,8,500,15,Medium,PII,Property Management,active,no,no,
+Utility Billing,Finance IT,Manufactured housing,RHEL 7,JBoss,Oracle,4,8,32,200,50,High,PII,Property Management;Payments Integration,active,no,no,month-end
+RV Gate & Check-in,Operations IT,RV,Windows 2016,IIS,SQL Server,3,2,8,60,30,Medium,None,RV Reservation Engine,active,no,no,rv-peak
+HR Timekeeping,HR IT,Shared,Windows 2012,IIS,SQL Server,3,4,16,100,20,Medium,PII,,active,yes,no,
+Data Warehouse,Data,Shared,RHEL 8,None,PostgreSQL,4,16,64,2000,55,Medium,PII,,active,no,no,
+Reporting Portal (SSRS),Data,Shared,Windows 2016,IIS,SQL Server,2,4,8,100,18,Low,None,Data Warehouse,active,no,no,
+Vendor File Transfer (SFTP),Platform,Shared,RHEL 8,None,None,2,2,4,500,10,Medium,PII,,active,no,no,
+Intranet,Corporate IT,Shared,RHEL 8,Tomcat,PostgreSQL,1,2,8,50,12,Low,None,,active,no,no,
+Marina Booking Archive,Operations IT,Divested,Windows 2016,IIS,SQL Server,2,4,16,200,5,Low,PII,,retiring,no,no,
+GL Batch on AIX,Finance IT,Shared,AIX 7.2,None,Oracle,2,8,64,400,60,High,None,,active,no,yes,month-end
+Legacy Fax Server,Corporate IT,Shared,Windows 2008,None,None,1,2,4,40,3,Low,None,,retiring,no,no,`;
+
+const TODAY = new Date();
+const EOS = [
+  [/windows.*2008/i, "Windows Server 2008", "2020-01-14"],
+  [/windows.*2012/i, "Windows Server 2012 / 2012 R2", "2023-10-10"],
+  [/windows.*2016/i, "Windows Server 2016", "2027-01-12"],
+  [/windows.*2019/i, "Windows Server 2019", "2029-01-09"],
+  [/windows.*2022/i, "Windows Server 2022", "2031-10-14"],
+  [/(rhel|red hat) ?6/i, "RHEL 6", "2020-11-30"],
+  [/(rhel|red hat) ?7/i, "RHEL 7", "2024-06-30"],
+  [/(rhel|red hat) ?8/i, "RHEL 8", "2029-05-31"],
+  [/(rhel|red hat) ?9/i, "RHEL 9", "2032-05-31"],
+  [/centos ?7/i, "CentOS 7", "2024-06-30"]
+];
+const BLACKOUT = {
+  "rv-peak": {label:"RV peak season, Memorial Day to Labor Day", test:d => { const y=d.getFullYear(); return d>=memorial(y) && d<=labor(y); }},
+  "month-end": {label:"Month-end close, last 3 business days", test:d => { const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(); return d.getDate() > last-4; }},
+  "rent-posting": {label:"Rent posting, first 5 days of the month", test:d => d.getDate() <= 5}
+};
+function memorial(y){ const d=new Date(y,4,31); while(d.getDay()!==1) d.setDate(d.getDate()-1); return d; }
+function labor(y){ const d=new Date(y,8,1); while(d.getDay()!==1) d.setDate(d.getDate()+1); return d; }
+
+const R6 = ["Rehost","Replatform","Refactor","Repurchase","Retire","Retain"];
+const RCOLOR = {Rehost:"--rehost",Replatform:"--replatform",Refactor:"--refactor",Repurchase:"--repurchase",Retire:"--retire",Retain:"--retain"};
+const SIZES = [["large",2],["xlarge",4],["2xlarge",8],["4xlarge",16],["8xlarge",32],["12xlarge",48],["16xlarge",64]];
+const $ = s => document.querySelector(s);
+let apps = [], sortKey = "waveN", sortDir = 1, openRow = null, waveInfo = [];
+
+function splitCSVLine(l){ const out=[]; let cur="", q=false;
+  for(let i=0;i<l.length;i++){ const c=l[i];
+    if(q){ if(c=='"'){ if(l[i+1]=='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if(c=='"') q=true; else if(c==','){ out.push(cur); cur=""; } else cur+=c; }
+  out.push(cur); return out; }
+
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if(lines.length < 2) throw new Error("Add a header row and at least one application.");
+  const head = splitCSVLine(lines[0]).map(h => h.trim().toLowerCase());
+  const need = ["name","os","middleware","database","servers","criticality","compliance","dependencies","usage"];
+  const miss = need.filter(n => !head.includes(n));
+  if(miss.length) throw new Error("Missing columns: " + miss.join(", ") + ". Use the example as a template.");
+  return lines.slice(1).map((l,ix) => {
+    const c = splitCSVLine(l); const o = {};
+    head.forEach((h,i) => o[h] = (c[i]||"").trim());
+    if(!o.name) throw new Error("Row " + (ix+2) + " has no application name.");
+    o.servers = Math.max(1, parseInt(o.servers,10) || 1);
+    o.vcpu = Math.max(1, parseInt(o.vcpu,10) || 2);
+    o.ram_gb = Math.max(1, parseFloat(o.ram_gb) || 8);
+    o.disk_gb = Math.max(0, parseFloat(o.disk_gb) || 100);
+    o.cpu_peak = Math.min(100, Math.max(1, parseFloat(o.cpu_peak) || 50));
+    o.deps = o.dependencies ? o.dependencies.split(";").map(s=>s.trim()).filter(Boolean) : [];
+    o.criticality = o.criticality || "Medium";
+    return o;
+  });
+}
+
+function osSupport(os){
+  const m = EOS.find(e => e[0].test(os)); if(!m) return null;
+  const end = new Date(m[2]+"T00:00:00"); const days = Math.round((end - TODAY)/864e5);
+  return {name:m[1], end, days, status: days < 0 ? "ended" : days < 366 ? "soon" : "ok"};
+}
+const fmtDate = d => d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+const unixOS = os => /aix|solaris|hp-ux|z\/os|mainframe/i.test(os);
+const heavyMW = mw => /websphere|jboss|weblogic/i.test(mw);
+const lightMW = mw => /tomcat|liberty/i.test(mw);
+const yes = v => /^(y|yes|true|1)$/i.test(v||"");
+const isWin = a => /windows/i.test(a.os);
+
+function assess(a){
+  const f = []; const sup = osSupport(a.os); a.sup = sup;
+  let r;
+  if(/retir/i.test(a.usage)) r = "Retire";
+  else if(yes(a.saas_option)) r = "Repurchase";
+  else if(unixOS(a.os)) r = "Retain";
+  else if(heavyMW(a.middleware) && yes(a.customized) && /high/i.test(a.criticality)) r = "Refactor";
+  else if((sup && sup.status!=="ok") || heavyMW(a.middleware) || lightMW(a.middleware)) r = "Replatform";
+  else r = "Rehost";
+
+  let s = 1 + Math.min(3, Math.round(Math.log2(a.servers)));
+  if(a.servers >= 4) f.push(a.servers + " servers");
+  if(sup && sup.status==="ended"){ s += 2; f.push("OS support ended " + fmtDate(sup.end)); }
+  else if(sup && sup.status==="soon"){ s += 1; f.push("OS support ends " + fmtDate(sup.end)); }
+  if(heavyMW(a.middleware)){ s += 2; f.push(a.middleware); }
+  if(/oracle/i.test(a.database)){ s += 1; f.push("Oracle licensing"); }
+  s += Math.floor(a.deps.length/2); if(a.deps.length) f.push(a.deps.length + (a.deps.length>1?" dependencies":" dependency"));
+  if(/pci/i.test(a.compliance)){ s += 2; f.push("PCI scope"); }
+  if(/pii/i.test(a.compliance)){ s += 1; f.push("PII data"); }
+  if(/high/i.test(a.criticality)){ s += 1; f.push("business critical"); }
+  s = Math.min(10, s);
+  const risk = s >= 7 || (/high/i.test(a.criticality) && /pci/i.test(a.compliance)) ? "High" : s >= 4 ? "Medium" : "Low";
+  return Object.assign(a, {r, score:s, risk, riskN:{Low:1,Medium:2,High:3}[risk], factors:f});
+}
+
+function size(a){
+  const tgt = (+$("#a-cpu").value || 60)/100;
+  const needV = Math.max(2, Math.ceil(a.vcpu * (a.cpu_peak/100) / tgt));
+  const pick = SIZES.find(([,v]) => v >= needV && v*4 >= a.ram_gb) || SIZES[SIZES.length-1];
+  a.inst = "m7i." + pick[0]; a.instV = pick[1];
+  a.memHeavy = a.ram_gb / needV > 4;
+  const disc = 1 - (+$("#a-disc").value||0)/100;
+  const perHr = pick[1] * (+$("#a-vcpu").value||0) + (isWin(a) && a.r!=="Replatform-container" ? pick[1]*(+$("#a-win").value||0) : 0);
+  a.perServer = perHr*730*disc + a.disk_gb*(+$("#a-gp3").value||0);
+  const k = a.r==="Refactor" ? (+$("#a-ref").value||0) : ["Rehost","Replatform"].includes(a.r) ? 1 : 0;
+  a.cost = Math.round(a.perServer * a.servers * k);
+  a.target = ["Retire","Retain","Repurchase"].includes(a.r) ? "" : a.inst;
+  a.vcpuSaved = (a.vcpu - pick[1]) * a.servers;
+}
+
+function planWaves(list){
+  const by = Object.fromEntries(list.map(a => [a.name.toLowerCase(), a]));
+  const moving = a => !["Retire","Retain"].includes(a.r);
+  list.forEach(a => { a.wave = moving(a) ? a.riskN : null; a.warn = []; });
+  list.filter(moving).forEach(a => a.deps.forEach(d => {
+    const t = by[d.toLowerCase()];
+    if(!t) a.warn.push(["crit","Dependency “"+d+"” is not in the inventory. Discovery is incomplete."]);
+    else if(t.r==="Retain") a.warn.push(["warn","Depends on "+t.name+", which stays on-premises. Plan Direct Connect or VPN and test latency."]);
+    else if(t.r==="Retire") a.warn.push(["crit","Depends on "+t.name+", which is being retired. Remove the dependency first."]);
+  }));
+  for(let pass=0; pass<list.length; pass++){
+    let changed = false;
+    list.filter(moving).forEach(a => a.deps.forEach(d => {
+      const t = by[d.toLowerCase()];
+      if(t && t.wave && t.wave > a.wave){ a.wave = t.wave; changed = true; }
+    }));
+    if(!changed) break;
+  }
+  list.forEach(a => a.waveN = a.wave ?? (a.r==="Retain"?98:99));
+}
+
+function schedule(){
+  const start = new Date(($("#start").value || "2027-01-04") + "T00:00:00");
+  const waves = [...new Set(apps.filter(a=>a.wave).map(a=>a.wave))].sort();
+  let cursor = new Date(start);
+  waveInfo = waves.map(w => {
+    const list = apps.filter(a=>a.wave===w);
+    const tot = list.reduce((s,a)=>s+a.score,0);
+    const ready = 3, mig = Math.max(2, Math.ceil(tot/6)), hyper = 2;
+    const s = new Date(cursor); const cut = addW(s, ready+mig); const e = addW(cut, hyper);
+    const conflicts = [];
+    list.forEach(a => { const b = BLACKOUT[a.blackout]; a.cutover = cut; a.conflict = null;
+      a.eosLate = !!(a.sup && a.sup.status==="soon" && a.sup.end < cut && a.r!=="Repurchase");
+      if(b){ const days = [-7,-3,0,3,7].map(o => new Date(cut.getTime()+o*864e5)); if(days.some(b.test)){ a.conflict = b.label; conflicts.push(a); } } });
+    cursor = cut;
+    return {w, s, cut, e, ready, mig, hyper, list, conflicts};
+  });
+}
+const addW = (d,w) => new Date(d.getTime() + w*7*864e5);
+
+const money = n => "$" + Math.round(n).toLocaleString();
+const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rchip = r => `<span class="r6" style="background:var(${RCOLOR[r]})">${r}</span>`;
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+const WNAME = {1:"Wave 1 · Pilot",2:"Wave 2 · Core",3:"Wave 3 · Critical"};
+
+function render(){
+  apps.forEach(size); schedule();
+  const moving = apps.filter(a => a.wave);
+  const total = moving.reduce((s,a)=>s+a.cost,0);
+  const eos = apps.filter(a => a.sup && a.sup.status!=="ok" && a.r!=="Retire");
+  const months = waveInfo.length ? Math.round((waveInfo[waveInfo.length-1].e - waveInfo[0].s)/(30.44*864e5)) : 0;
+  $("#summary").innerHTML = [
+    [apps.length, "applications assessed", ""],
+    [eos.length, "apps on unsupported or expiring OS", eos.length ? "alert" : ""],
+    [money(total), "est. AWS compute and storage per month", ""],
+    [months + " mo", "program length, " + waveInfo.length + " waves", ""]
+  ].map(([v,k,c])=>`<div class="tile ${c}"><span class="v">${v}</span><span class="k">${k}</span></div>`).join("");
+
+  const counts = R6.map(r => [r, apps.filter(a=>a.r===r).length]).filter(x=>x[1]);
+  $("#bar").innerHTML = counts.map(([r,n])=>`<i title="${r}: ${n}" style="width:${n/apps.length*100}%;background:var(${RCOLOR[r]})"></i>`).join("");
+  $("#legend").innerHTML = counts.map(([r,n])=>`<span><i class="sw" style="background:var(${RCOLOR[r]})"></i>${r} <b class="mono">${n}</b></span>`).join("");
+  const mv = moving.filter(a=>a.r!=="Repurchase");
+  const vNow = mv.reduce((s,a)=>s+a.vcpu*a.servers,0), vAws = mv.reduce((s,a)=>s+a.instV*a.servers,0);
+  $("#distnote").textContent = vNow + " vCPU today → " + vAws + " vCPU on AWS after right-sizing";
+
+  drawGantt();
+
+  $("#board").innerHTML = waveInfo.map(W => {
+    const list = W.list.slice().sort((a,b)=>a.score-b.score);
+    const c = list.reduce((s,a)=>s+a.cost,0), sv = list.reduce((s,a)=>s+(a.r==="Repurchase"?0:a.servers),0);
+    return `<div class="wave"><header><h3>${WNAME[W.w]||"Wave "+W.w}</h3><span class="meta mono">${sv} srv · ${money(c)}/mo</span></header>
+      <span class="meta">Cutover week of ${fmtDate(W.cut)}</span>
+      <div class="chiprow">${list.map(a=>`<button class="appchip" data-open="${esc(a.name)}"><span class="nm">${esc(a.name)}</span>${a.conflict?'<span class="flag">blackout</span>':""}${rchip(a.r)}</button>`).join("")}</div></div>`;
+  }).join("");
+
+  const ex = apps.filter(a=>!a.wave);
+  $("#excluded").innerHTML = ex.length ? ex.map(a=>`<div>${rchip(a.r)}<b>${esc(a.name)}</b><span class="muted">${a.servers} server${a.servers>1?"s":""} · ${esc(a.os)}</span></div>`).join("") : `<p class="muted">Every application in the inventory is migrating.</p>`;
+
+  $("#eostbl").innerHTML = EOS.map(e=>`<tr><td>${e[1]}</td><td class="mono">${fmtDate(new Date(e[2]+"T00:00:00"))}</td></tr>`).join("");
+  renderTable();
+}
+
+function drawGantt(){
+  const svg = $("#gantt"); if(!waveInfo.length){ svg.innerHTML=""; $("#gnotes").innerHTML=""; return; }
+  const t0 = new Date(waveInfo[0].s.getFullYear(), waveInfo[0].s.getMonth(), 1);
+  const last = waveInfo[waveInfo.length-1].e;
+  const t1 = new Date(last.getFullYear(), last.getMonth()+1, 1);
+  const W = 1000, L = 150, R = 16, rowH = 34, top = 30, H = top + waveInfo.length*rowH + 34;
+  const x = d => L + (d - t0)/(t1 - t0) * (W - L - R);
+  let g = "";
+  // RV peak season bands
+  for(let y=t0.getFullYear(); y<=t1.getFullYear(); y++){
+    const a = memorial(y), b = labor(y);
+    if(b > t0 && a < t1){ const xa = x(a<t0?t0:a), xb = x(b>t1?t1:b);
+      g += `<rect x="${xa}" y="${top-8}" width="${xb-xa}" height="${H-top-18}" fill="var(--peak)"/>
+            <text x="${xa+6}" y="${H-12}" font-size="11" fill="var(--crit)" font-family="JetBrains Mono, monospace">RV peak season</text>`; }
+  }
+  // month ticks
+  for(let d=new Date(t0); d<=t1; d.setMonth(d.getMonth()+1)){
+    const xx = x(d);
+    g += `<line x1="${xx}" x2="${xx}" y1="${top-8}" y2="${H-26}" stroke="var(--line)" stroke-width="1"/>`;
+    if(d < t1) g += `<text x="${xx+4}" y="${top-14}" font-size="11" fill="var(--muted)" font-family="JetBrains Mono, monospace">${d.toLocaleDateString("en-US",{month:"short"})}${d.getMonth()===0?" "+String(d.getFullYear()).slice(2):""}</text>`;
+  }
+  waveInfo.forEach((w,i) => {
+    const y = top + i*rowH + 6;
+    const xs = x(w.s), xr = x(addW(w.s,w.ready)), xc = x(w.cut), xe = x(w.e);
+    g += `<text x="0" y="${y+15}" font-size="13" font-weight="600" fill="var(--fg)" font-family="Public Sans, sans-serif">${WNAME[w.w]||"Wave "+w.w}</text>
+      <rect x="${xs}" y="${y}" width="${xr-xs}" height="20" rx="3" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1"/>
+      <rect x="${xr}" y="${y}" width="${xc-xr}" height="20" rx="3" fill="var(--accent)"/>
+      <rect x="${xc}" y="${y}" width="${xe-xc}" height="20" rx="3" fill="var(--sunk)" stroke="var(--line)"/>
+      <line x1="${xc}" x2="${xc}" y1="${y-3}" y2="${y+23}" stroke="${w.conflicts.length?"var(--crit)":"var(--fg)"}" stroke-width="2"/>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+  const notes = [`<span class="muted"><span class="sw" style="background:var(--accent-soft);border:1px solid var(--accent)"></span> readiness &nbsp; <span class="sw" style="background:var(--accent)"></span> migration &nbsp; <span class="sw" style="background:var(--sunk);border:1px solid var(--line)"></span> hypercare &nbsp; │ cutover</span>`];
+  waveInfo.forEach(w => w.conflicts.forEach(a => notes.push(`<span class="msg err">${esc(a.name)}: wave ${w.w} cutover on ${fmtDate(w.cut)} falls in a blackout (${esc(a.conflict)}). Move its cutover or change the start date.</span>`)));
+  const late = apps.filter(a => a.eosLate);
+  if(late.length) notes.push(`<span class="msg err">${late.length} app${late.length>1?"s":""} will still be on an OS past end of support at cutover: ${late.map(a=>esc(a.name)).join(", ")}. Buy Extended Security Updates as a bridge, or move them earlier.</span>`);
+  $("#gnotes").innerHTML = notes.join("");
+}
+
+function rationale(a){
+  const sup = a.sup;
+  const supTxt = sup ? (sup.status==="ended" ? `${sup.name} support ended on ${fmtDate(sup.end)}, so this app is running without security patches today. ` : sup.status==="soon" ? `${sup.name} support ends on ${fmtDate(sup.end)}, ${sup.days} days from now. Rehosting it as-is would only move the problem. ` : "") : "";
+  const T = {
+    Rehost: `${a.name} runs on a supported OS (${a.os}) with ${a.middleware==="None"?"no app server":a.middleware} and nothing blocking a straight move. Replicate the ${a.servers} server${a.servers>1?"s":""} with AWS Application Migration Service, cut over, then confirm the size after 30 days of CloudWatch data.`,
+    Replatform: `${supTxt}${/windows/i.test(a.os)&&sup&&sup.status!=="ok"?"Build the target on Windows Server 2022 and reinstall the app rather than copying the old OS. ":""}${/rhel|red hat|centos/i.test(a.os)&&sup&&sup.status!=="ok"?"Build the target on RHEL 9 from a hardened golden AMI. ":""}${heavyMW(a.middleware)?a.middleware+" moves to Open Liberty or Tomcat, which cuts license cost and startup time. ":""}${lightMW(a.middleware)?a.middleware+" packages cleanly into a golden container image for EKS or ECS. ":""}${/sql server|oracle|postgres/i.test(a.database)?"Move "+a.database+" to Amazon RDS so AWS handles patching, backups and Multi-AZ failover.":""}`,
+    Refactor: `${supTxt}${a.name} is a heavily customized ${a.middleware} application and is business critical, so moving it unchanged carries the cost and risk forward. Put an API layer in front of it, move the most frequently changed functions out first, and keep the core running until the last piece moves.`,
+    Repurchase: `A SaaS product covers what ${a.name} does${sup&&sup.status!=="ok"?", and its OS is already out of support":""}. Move the data and integrations to the vendor, connect it to SSO, and decommission the ${a.servers} server${a.servers>1?"s":""}. Confirm data retention and security terms before signing.`,
+    Retire: `${a.name} is marked as retiring${/divest/i.test(a.business)?" because it supported a business that has been sold":""}. Archive its data under the retention policy, confirm no traffic for 30 days, and shut it down instead of paying to move it.`,
+    Retain: `${a.name} runs on ${a.os}, which has no EC2 equivalent. Keep it on-premises, connect it to AWS through Direct Connect or VPN, and review it after the main waves. Long term, rewrite or replace the batch jobs.`
+  };
+  return T[a.r];
+}
+
+function day2(a){
+  const crit = /high/i.test(a.criticality), pci=/pci/i.test(a.compliance), pii=/pii/i.test(a.compliance);
+  const c = [
+    ["CloudWatch alarms for CPU, memory, disk and application health checks", "observe"],
+    [`AWS Backup plan with RPO ${crit?"1 hour":"24 hours"}, and one tested restore before sign-off`, "resilience"],
+    ["Patching through SSM Patch Manager in a set maintenance window", "patching"],
+    ["Required tags: app, owner, environment, cost-center, data-class", "governance"],
+    [`AWS Budgets alert at ${a.cost?money(a.cost*1.15)+" a month (115% of estimate)":"115% of forecast"}`, "cost"],
+    [`On-call owner (${a.owner||"app team"}) and runbook linked in the service catalog`, "ownership"]
+  ];
+  if(crit) c.push(["Multi-AZ deployment and a documented failover test", "resilience"]);
+  if(pci) c.push(["Separate VPC for cardholder data, CloudTrail to a locked log account, quarterly ASV scans", "PCI DSS"]);
+  if(pii) c.push(["KMS encryption at rest, TLS 1.2+ in transit, quarterly access reviews", "PII"]);
+  if(isWin(a)) c.push(["Join to the existing Active Directory over VPN or AWS Managed Microsoft AD", "identity"]);
+  if(lightMW(a.middleware) && a.r==="Replatform") c.push(["Scan container images in ECR before each deploy", "security"]);
+  if(/oracle/i.test(a.database)) c.push(["Confirm Oracle license terms for cloud vCPUs before cutover", "licensing"]);
+  if(a.blackout && BLACKOUT[a.blackout]) c.push([`No changes during ${BLACKOUT[a.blackout].label.toLowerCase()}`, "change"]);
+  return c;
+}
+function exitList(a){
+  return a.r==="Retire" ? [["Confirm no inbound traffic for 30 days","validate"],["Archive data under the retention schedule","records"],["Remove DNS entries, firewall rules and service accounts","cleanup"],["Update the CMDB and cancel support contracts","governance"]]
+   : [["Document hybrid connectivity (Direct Connect or VPN) and latency","network"],["Keep it in central monitoring and patching","observe"],["Set a review date for modernization","plan"]];
+}
+
+function renderTable(){
+  const fv = $("#filter").value;
+  let list = apps.filter(a => fv==="all" ? true : fv==="High" ? a.risk==="High" : fv==="eos" ? (a.sup && a.sup.status!=="ok") : /pci|pii/i.test(a.compliance));
+  list.sort((a,b)=>{ const x=a[sortKey], y=b[sortKey]; return (typeof x==="number"? x-y : String(x).localeCompare(String(y))) * sortDir || a.name.localeCompare(b.name); });
+  document.querySelectorAll("#tbl th").forEach(th => th.setAttribute("aria-sort", th.dataset.k===sortKey ? (sortDir>0?"ascending":"descending") : "none"));
+  $("#tbl tbody").innerHTML = list.map(a => {
+    const open = openRow===a.name;
+    const w = a.wave ? "Wave "+a.wave : a.r==="Retain" ? "Stays on-prem" : "Decommission";
+    const supFlag = a.sup && a.sup.status==="ended" ? `<span class="flag">OS unsupported</span>` : a.sup && a.sup.status==="soon" ? `<span class="flag soon">OS ends ${a.sup.end.toLocaleDateString("en-US",{month:"short",year:"numeric"})}</span>` : "";
+    let html = `<tr class="row${open?" open":""}" data-open="${esc(a.name)}" tabindex="0" aria-expanded="${open}">
+      <td><b>${esc(a.name)}</b> ${supFlag}<br><span class="muted" style="font-size:12.5px">${esc(a.os)} · ${esc(a.middleware)} · ${esc(a.database)}</span></td>
+      <td>${rchip(a.r)}</td>
+      <td><span class="scorebar"><i><b style="width:${a.score*10}%"></b></i><span class="mono">${a.score}/10</span></span></td>
+      <td><span class="risk ${a.risk}">${a.risk}</span></td><td>${w}</td>
+      <td class="num">${a.target?a.target+" ×"+a.servers:"—"}</td><td class="num">${a.cost?money(a.cost):"—"}</td></tr>`;
+    if(open){
+      const moving = !!a.wave && a.r!=="Repurchase";
+      const xfer = moving ? `<div class="xfer">
+          <div><small>Today</small><b>${a.servers} × ${a.vcpu} vCPU · ${a.ram_gb} GB</b><span class="muted">${esc(a.os)}, peak CPU ${a.cpu_peak}%</span></div>
+          <div class="arrow">→</div>
+          <div><small>AWS target</small><b>${a.servers} × ${a.inst}</b><span class="muted">${a.instV} vCPU · ${a.instV*4} GiB · ${money(a.perServer)}/server/mo</span></div></div>
+          ${a.memHeavy?`<p class="muted" style="font-size:12.5px">Memory sets the size here. Price an r7i (memory-optimized) instance as well.</p>`:""}` : "";
+      const notes = [...a.warn.map(([k,t])=>`<p class="note ${k==="crit"?"crit":""}">${esc(t)}</p>`),
+        a.eosLate ? `<p class="note crit">OS support ends ${fmtDate(a.sup.end)}, before this app's cutover week of ${fmtDate(a.cutover)}. Budget Extended Security Updates as a bridge, or move it to an earlier wave.</p>` : "",
+        a.conflict ? `<p class="note crit">Planned cutover week of ${fmtDate(a.cutover)} falls in a blackout (${esc(a.conflict)}). Move it.</p>` : (a.blackout && BLACKOUT[a.blackout] ? `<p class="note">Blackout: ${esc(BLACKOUT[a.blackout].label)}. Planned cutover week of ${fmtDate(a.cutover||new Date())} is clear.</p>` : "")].join("");
+      html += `<tr class="detail"><td colspan="7"><div class="detail-grid">
+        <div><h3>Why ${a.r.toLowerCase()}</h3><p class="why">${esc(rationale(a))}</p>
+          <div class="factors">${a.factors.map(f=>`<span>${esc(f)}</span>`).join("") || "<span>no complexity drivers</span>"}</div>
+          ${xfer}
+          ${a.deps.length?`<p class="muted" style="font-size:13px">Depends on: ${a.deps.map(esc).join(", ")}</p>`:""}
+          ${notes}
+        </div>
+        <div><h3>${a.wave?"Day 2 operations checklist":"Exit checklist"}</h3>
+          <ul class="checklist">${(a.wave?day2(a):exitList(a)).map((c,i)=>`<li><input type="checkbox" id="ck-${slug(a.name)}-${i}"><label for="ck-${slug(a.name)}-${i}">${esc(c[0])}<em>${c[1]}</em></label></li>`).join("")}</ul>
+        </div></div></td></tr>`;
+    }
+    return html;
+  }).join("");
+}
+
+function toggle(name){ openRow = openRow===name ? null : name; renderTable();
+  if(openRow){ const el=[...document.querySelectorAll("tr.row")].find(r=>r.dataset.open===name); el && el.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}); } }
+
+function score(){
+  const m = $("#csvmsg");
+  try{ apps = parseCSV($("#csv").value).map(assess); planWaves(apps); openRow=null; render(); m.className="msg ok"; m.textContent = "Scored " + apps.length + " applications."; }
+  catch(e){ m.className="msg err"; m.textContent = e.message; }
+}
+
+document.addEventListener("click", e => {
+  if(e.target.closest("input,label,select")) return;
+  const t = e.target.closest("[data-open]"); if(t){ toggle(t.dataset.open); if(t.classList.contains("appchip")) $("#tbl").scrollIntoView({block:"start"}); }
+  const th = e.target.closest("th[data-k]"); if(th){ sortDir = sortKey===th.dataset.k ? -sortDir : 1; sortKey = th.dataset.k; renderTable(); }
+});
+document.addEventListener("keydown", e => { if((e.key==="Enter"||e.key===" ") && e.target.matches("tr.row")){ e.preventDefault(); toggle(e.target.dataset.open); } });
+$("#filter").addEventListener("change", renderTable);
+["#a-vcpu","#a-win","#a-gp3","#a-cpu","#a-ref","#a-disc","#start"].forEach(s => $(s).addEventListener("input", render));
+$("#rescore").addEventListener("click", score);
+$("#reset").addEventListener("click", () => { $("#csv").value = SAMPLE; score(); });
+$("#upload").addEventListener("change", e => { const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ $("#csv").value=r.result; score(); }; r.readAsText(f); });
+$("#copy").addEventListener("click", () => {
+  const txt = waveInfo.map(W => `${WNAME[W.w]||"Wave "+W.w} (cutover week of ${fmtDate(W.cut)})\n` + W.list.map(a=>`  - ${a.name}: ${a.r}, risk ${a.risk}${a.target?", "+a.servers+" x "+a.target:""}, ${money(a.cost)}/mo${a.conflict?"  [BLACKOUT CONFLICT]":""}`).join("\n")).join("\n\n")
+    + "\n\nNot migrating\n" + apps.filter(a=>!a.wave).map(a=>`  - ${a.name}: ${a.r}`).join("\n");
+  const m = $("#copymsg");
+  navigator.clipboard.writeText(txt).then(()=>{ m.className="msg ok"; m.textContent="Wave plan copied."; })
+    .catch(()=>{ m.className="msg err"; m.textContent="Copy is blocked here. Select the table text instead."; });
+});
+
+$("#csv").value = SAMPLE; score(); $("#csvmsg").textContent = "";
+</script>
+</body></html>
