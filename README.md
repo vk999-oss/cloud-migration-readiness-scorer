@@ -1,6 +1,6 @@
 # Cloud Migration Readiness Scorer
 
-**Live demo:** https://YOUR-USERNAME.github.io/cloud-migration-readiness-scorer/
+**Live demo:** https://vk999-oss.github.io/cloud-migration-readiness-scorer/
 
 A planning tool for moving an application portfolio to AWS. You load an application inventory, and the tool produces, for each application:
 
@@ -11,20 +11,20 @@ A planning tool for moving an application portfolio to AWS. You load an applicat
 - **A migration wave.** The wave respects application dependencies and business blackout windows.
 - **A Day 2 operations checklist.** It covers monitoring, backup, patching, tagging, cost alerts, compliance controls and ownership.
 
-![Overview](docs/overview.png)
+![Overview](overview.png)
 
-A 5-minute walkthrough is in [docs/DEMO-SCRIPT.md](docs/DEMO-SCRIPT.md).
+A 5-minute walkthrough is in [DEMO-SCRIPT.md](DEMO-SCRIPT.md).
 
-## Why I built this
+## The problem it solves
 
-I led a team that migrated more than 400 servers to AWS EC2 over about two years, while we kept more than 1,300 servers running across AWS, Azure and on-premises data centers for a regulated bank. The hardest part was never the copy itself. It was these four things:
+Most cloud migrations do not struggle with copying servers. Tools already do that well. They struggle with the decisions around the move:
 
 1. Deciding **what each application should become**, and stopping a lift-and-shift from carrying old problems into the cloud.
 2. **Sequencing.** An application cannot move before the systems it depends on.
 3. **Timing.** Cutovers must stay out of business-critical windows.
 4. **Day 2.** A migrated application that nobody monitors, patches or budgets for is a future incident.
 
-This tool turns that experience into a repeatable method that anyone can inspect.
+This tool turns those decisions into a repeatable method, with every rule written down so anyone can check how a recommendation was made.
 
 ---
 
@@ -49,7 +49,7 @@ Under **Disposition mix**, the bar shows how the portfolio splits across the six
 
 ### 3. Check the program timeline
 
-![Timeline](docs/timeline.png)
+![Timeline](timeline.png)
 
 Each wave has three phases:
 
@@ -78,7 +78,7 @@ An application is never placed earlier than an application it depends on. Select
 
 ### 5. Open an application's detail
 
-![Application detail](docs/app-detail.png)
+![Application detail](app-detail.png)
 
 Click a row in the **Applications** table to see:
 
@@ -105,7 +105,7 @@ Estimates cover compute and EBS storage only. They exclude RDS, data transfer, b
 
 ### 7. Load your own inventory
 
-1. Download [`data/inventory-template.csv`](data/inventory-template.csv). The full example is in [`data/sample-inventory.csv`](data/sample-inventory.csv).
+1. Download [`inventory-template.csv`](inventory-template.csv). The full example is in [`sample-inventory.csv`](sample-inventory.csv).
 2. Fill in one row per application. Most teams can export this from a CMDB, from AWS Application Discovery Service, or from a vulnerability scanner.
 3. Click **Choose file** under **Inventory** and upload it, or paste it into the text box and click **Re-score**.
 
