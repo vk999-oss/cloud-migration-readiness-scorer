@@ -13,7 +13,7 @@ A planning tool for moving an application portfolio to AWS. You load an applicat
 
 ![Overview](overview.png)
 
-A 5-minute walkthrough is in [DEMO-SCRIPT.md](DEMO-SCRIPT.md).
+
 
 ## The problem it solves
 
