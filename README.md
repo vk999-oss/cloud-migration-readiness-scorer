@@ -178,4 +178,4 @@ All application data in this repository is fictional example data and does not d
 
 ## About
 
-Built by [Your Name], technology leader with 18+ years in IT, including platform engineering, middleware, identity, and cloud migration in banking. [LinkedIn URL]
+Built by Venkata Kanakabandi, technology leader with 18+ years in IT, including platform engineering, middleware, identity, and cloud migration in banking. [LinkedIn](https://www.linkedin.com/in/venkata-kanakabandi-4b011b187)
